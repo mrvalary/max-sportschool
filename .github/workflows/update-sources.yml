@@ -7,6 +7,7 @@ on:
     branches: [main]
     paths:
       - 'index.html'
+      - 'version.json'
       - 'scripts/update_sources.py'
       - 'scripts/test_update_sources.py'
       - 'data/sources.json'
@@ -50,6 +51,7 @@ jobs:
           mkdir -p public
           cp index.html public/
           cp -r data images assets public/
+          printf '{"version":"%s"}\n' "$(git rev-parse --short=7 HEAD)" > public/version.json
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
