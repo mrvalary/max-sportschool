@@ -4,12 +4,13 @@ import concurrent.futures
 import copy
 import datetime as dt
 import hashlib
-import html as escape_html
+from http.client import IncompleteRead
 import io
 import zipfile
 import json
 import re
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 from urllib.parse import urljoin, urlparse, unquote
@@ -19,6 +20,8 @@ import pdfplumber
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / 'data'
+VETERANS_PARSER_VERSION = 2
+RETRYABLE_HTTP = {408, 429, 500, 502, 503, 504}
 
 def stamp():
     return dt.datetime.now(dt.timezone.utc).isoformat()
@@ -30,13 +33,19 @@ def get(url):
     if urlparse(url).hostname != 'kski.ru' or not url.startswith('https://'):
         raise ValueError('Unsupported source host')
     req = urllib.request.Request(url, headers={'User-Agent': 'School-public-information-sync/1.0'})
-    with urllib.request.urlopen(req, timeout=25) as response:
-        if urlparse(response.url).hostname != 'kski.ru':
-            raise ValueError('Source redirected outside school website')
-        data = response.read(12_000_001)
-    if len(data) > 12_000_000:
-        raise ValueError('Source is too large')
-    return data
+    for delay in (1, 3, None):
+        try:
+            with urllib.request.urlopen(req, timeout=25) as response:
+                if urlparse(response.url).hostname != 'kski.ru':
+                    raise ValueError('Source redirected outside school website')
+                data = response.read(12_000_001)
+            if len(data) > 12_000_000:
+                raise ValueError('Source is too large')
+            return data
+        except (urllib.error.URLError, TimeoutError, IncompleteRead) as error:
+            if delay is None or (isinstance(error, urllib.error.HTTPError) and error.code not in RETRYABLE_HTTP):
+                raise
+            time.sleep(delay)
 
 def parse_page(key, url, body):
     doc = html.fromstring(body)
@@ -202,6 +211,7 @@ def extract_veterans_schedule(body, source):
                     expected = ['понедельник','вторник','среда','четверг','пятница','суббота','воскресенье']
                     if day_headers != expected: raise ValueError('DOCX weekday columns changed')
                     weekdays_checked = True
+                    continue
             if len(cells) != 11: continue
             if not any(re.search(r'\d{1,2}[.:]\d{2}', t) for t in cells[4:]):
                 if weekdays_checked and any(cells[4:]) and all(cells[i] for i in (1,2,3)):
@@ -217,7 +227,7 @@ def extract_veterans_schedule(body, source):
             rows.append({'city':city,'sport':cells[2],'trainer':cells[3], 'venue':cells[1], 'category':'Участники СВО', 'stage':'', 'times':times})
     if len(rows) < 5 or len({r['city'] for r in rows}) < 2:
         raise ValueError('DOCX schedule extraction produced incomplete data')
-    return {'scheduleRows':rows,'scheduleSource':source,'scheduleSourceHash':hashlib.sha256(body).hexdigest(),'scheduleParsedAt':stamp()}
+    return {'scheduleRows':rows,'scheduleSource':source,'scheduleSourceHash':hashlib.sha256(body).hexdigest(),'scheduleParsedAt':stamp(),'scheduleParserVersion':VETERANS_PARSER_VERSION}
 
 def update_veterans_schedule(feed, old):
     choices = [f for f in feed['files'] if f.get('format') == 'DOCX' and 'расписан' in (f['title']+unquote(f['url'])).lower()]
@@ -225,8 +235,9 @@ def update_veterans_schedule(feed, old):
     selected = max(choices, key=lambda f: unquote(f['url']))
     body = get(selected['url'])
     digest = hashlib.sha256(body).hexdigest()
-    if old and old.get('scheduleSourceHash') == digest and old.get('scheduleRows'):
-        feed.update({k:old[k] for k in ('scheduleRows','scheduleSource','scheduleSourceHash','scheduleParsedAt')})
+    if (old and old.get('scheduleSourceHash') == digest and old.get('scheduleRows')
+            and old.get('scheduleParserVersion') == VETERANS_PARSER_VERSION):
+        feed.update({k:old[k] for k in ('scheduleRows','scheduleSourceHash','scheduleParsedAt','scheduleParserVersion')})
         feed['scheduleSource'] = selected['url']
     else:
         feed.update(extract_veterans_schedule(body, selected['url']))
@@ -237,7 +248,7 @@ def save(path,obj):
 
 def update_one(key,url):
     path=DATA/'feeds'/f'{key}.json'
-    old=json.loads(path.read_text()) if path.exists() else None
+    old=json.loads(path.read_text(encoding='utf-8')) if path.exists() else None
     try:
         feed=parse_page(key,url,get(url))
         if key == 'veteransSchedule': update_veterans_schedule(feed, old)
@@ -255,22 +266,33 @@ def main():
         result=extract_schedule(Path(opts.pdf).read_bytes(),opts.pdf_url)
         result['snapshot']=True
         save(DATA/'sport-schedule.json',result);print('PDF rows:',len(result['rows']));return
-    sources=json.loads((DATA/'sources.json').read_text())
+    sources=json.loads((DATA/'sources.json').read_text(encoding='utf-8'))
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
         results=list(pool.map(lambda x:update_one(*x),sources.items()))
     for key,ok,error in results: print(key,'OK' if ok else 'PRESERVED',error or '')
+    failed_sources = {key: error for key, ok, error in results if not ok}
     pdfpath=DATA/'sport-schedule.json'
-    old=json.loads(pdfpath.read_text()) if pdfpath.exists() else None
+    old=json.loads(pdfpath.read_text(encoding='utf-8')) if pdfpath.exists() else None
+    pdf_error = None
     try:
-        feed=json.loads((DATA/'feeds/sportSchedule.json').read_text())
-        if feed.get('lastError'): raise ValueError('Schedule source page unavailable')
+        if 'sportSchedule' in failed_sources:
+            raise ValueError(f'Schedule source page unavailable: {failed_sources["sportSchedule"]}')
+        feed=json.loads((DATA/'feeds/sportSchedule.json').read_text(encoding='utf-8'))
         selected=schedule_file(feed);body=get(selected['url']);digest=hashlib.sha256(body).hexdigest()
         result=old if old and old.get('sourceHash')==digest else extract_schedule(body,selected['url'])
         result.update({'checkedAt':stamp(),'lastError':None,'source':selected['url'],'fetchedAt':stamp(),'snapshot':False})
         save(pdfpath,result)
+        print('PDF OK', len(result['rows']), 'rows')
     except Exception as error:
-        if old: old.update({'checkedAt':stamp(),'lastError':str(error)});save(pdfpath,old)
-        print('PDF PRESERVED',str(error))
-    save(DATA/'status.json',{'checkedAt':stamp(),'successful':sum(x[1] for x in results),'total':len(results)})
+        pdf_error = str(error)
+        if old: old.update({'checkedAt':stamp(),'lastError':pdf_error});save(pdfpath,old)
+        print('PDF PRESERVED' if old else 'PDF UNAVAILABLE', pdf_error)
+    save(DATA/'status.json',{
+        'checkedAt': stamp(),
+        'successful': len(results) - len(failed_sources),
+        'total': len(results),
+        'failedSources': list(failed_sources),
+        'sportScheduleError': pdf_error,
+    })
 
 if __name__=='__main__':main()

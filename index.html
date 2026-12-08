@@ -162,12 +162,45 @@ function slots(){return sourceCached(feeds.resourceSchedule,'resource',()=>{let 
 
 const requestedSources=new Set();let sourceLoading=false;
 function sourceDate(value){const date=new Date(value);return Number.isNaN(date.getTime())?'дата не указана':date.toLocaleString('ru-RU',{timeZone:'Asia/Vladivostok'});}
-function feedStatus(key){const f=feeds[key];if(!f)return '';return `<div class="feedbar"><span role="status">${sourceLoading?'Проверяю обновления…':f.snapshot?'Сохранённая копия · '+D.checkedDate:'Данные с сайта · '+sourceDate(f.fetchedAt)}${f.lastError?' · не удалось получить обновление; показаны последние сохранённые данные':''}</span><button type="button" class="btn secondary small" data-sync="${key}">Проверить обновления</button></div>`;}
+function sourceFailed(key){return syncErrors[key]||feeds[key]?.lastError||(key==='sportSchedule'&&(syncErrors.sportScheduleTable||sportScheduleData.lastError));}
+function feedStatus(key){const f=key==='sportSchedule'?sportScheduleData:feeds[key];if(!f)return '';return `<div class="feedbar"><span role="status">${sourceLoading?'Проверяю обновления…':f.snapshot?'Сохранённая копия · '+D.checkedDate:'Данные с сайта · '+sourceDate(f.fetchedAt)}${sourceFailed(key)?' · не удалось получить обновление. Показаны последние сохранённые данные.':''}</span><button type="button" class="btn secondary small" data-sync="${key}">Проверить обновления</button></div>`;}
 function sourceKeys(){const d=route.startsWith('dept/')?dept(route.split('/')[1]):null,tab=params.get('tab')||'about';if(route==='sources')return [];if(route==='schedule'||d&&tab==='schedule')return [(d||dept(params.get('dept')||'resource')).schedule].filter(Boolean);if(route==='jobs')return ['jobs'];if(route==='about')return ['organization'];if(d){if(tab==='docs'||tab==='rules'||tab==='results')return d.id==='gto'?['gtoRules','gtoResults']:d.id==='veterans'?['veteransCalendar']:['rules2026','regionResults','schoolResults','festivalResults'];if(tab==='events'||tab==='plan')return d.id==='gto'?['gtoCalendar']:d.id==='veterans'?['veteransCalendar']:['schoolCalendar','regionCalendar'];return [];}if(route==='documents'||route==='search')return ['gtoRules','gtoResults','rules2026','regionResults','schoolResults','festivalResults'];if(route==='events')return ['schoolCalendar','regionCalendar','gtoCalendar','veteransCalendar'];return [];}
 async function readSourceJson(path){const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);try{const response=await fetch(path,{cache:'no-cache',signal:controller.signal});if(!response.ok)throw Error('HTTP '+response.status);return await response.json();}finally{clearTimeout(timer);}}
 let sourceCachePending=false;
 function persistSourceCache(){if(sourceCachePending)return;sourceCachePending=true;const write=()=>{sourceCachePending=false;try{const value=JSON.stringify({version:3,feeds,checked:sourceChecked});if(localStorage.getItem('kski-feeds')!==value)localStorage.setItem('kski-feeds',value);}catch{}};if('requestIdleCallback' in window)window.requestIdleCallback(write,{timeout:1500});else setTimeout(write,0);}
-async function sync(key,quiet=false){const keys=key==='all'?Object.keys(feeds):Array.isArray(key)?key:[key];if(sourceLoading)return;sourceLoading=true;try{await Promise.all(keys.map(async k=>{try{const next=await readSourceJson('data/feeds/'+encodeURIComponent(k)+'.json');if(next.key!==k||!Array.isArray(next.tables)||!Array.isArray(next.files))throw Error('Invalid source');feeds[k]=next;dataRevision++;sourceChecked[k]=Date.now();delete syncErrors[k];}catch(e){syncErrors[k]=true;}}));if(keys.includes('sportSchedule')){try{const next=await readSourceJson('data/sport-schedule.json');if(!Array.isArray(next.rows)||!next.rows.length)throw Error('Invalid schedule');sportScheduleData=next;localStorage.setItem('kski-sport-table',JSON.stringify(next));}catch(e){}}persistSourceCache();}finally{sourceLoading=false;const y=window.scrollY;render();window.scrollTo(0,y);if(!quiet)toast(keys.some(k=>syncErrors[k]||feeds[k]?.lastError)?'Часть источников недоступна. Сохранённые сведения оставлены.':'Загружены последние опубликованные копии источников.');}}
+async function sync(key,quiet=false){
+  const keys=key==='all'?Object.keys(feeds):Array.isArray(key)?key:[key];
+  if(sourceLoading)return;
+  sourceLoading=true;
+  try{
+    await Promise.all(keys.map(async k=>{
+      try{
+        const next=await readSourceJson('data/feeds/'+encodeURIComponent(k)+'.json');
+        if(next.key!==k||!Array.isArray(next.tables)||!Array.isArray(next.files))throw Error('Invalid source');
+        feeds[k]=next;
+        dataRevision++;
+        sourceChecked[k]=Date.now();
+        delete syncErrors[k];
+      }catch{syncErrors[k]=true;}
+    }));
+    if(keys.includes('sportSchedule')){
+      try{
+        const next=await readSourceJson('data/sport-schedule.json');
+        if(!Array.isArray(next.rows)||!next.rows.length)throw Error('Invalid schedule');
+        sportScheduleData=next;
+        delete syncErrors.sportScheduleTable;
+        try{localStorage.setItem('kski-sport-table',JSON.stringify(next));}catch{}
+      }catch{syncErrors.sportScheduleTable=true;}
+    }
+    persistSourceCache();
+  }finally{
+    sourceLoading=false;
+    const y=window.scrollY;
+    render();
+    window.scrollTo(0,y);
+    if(!quiet)toast(keys.some(sourceFailed)?'Часть источников недоступна. Сохранённые сведения оставлены.':'Загружены последние опубликованные копии источников.');
+  }
+}
 function ensureSources(){if(sourceLoading)return;const keys=sourceKeys().filter(k=>!requestedSources.has(k)&&(!sourceChecked[k]||Date.now()-sourceChecked[k]>15*60*1000||feeds[k]?.lastError));keys.forEach(k=>requestedSources.add(k));if(keys.length)sync(keys,true);}
 try{const cached=JSON.parse(localStorage.getItem('kski-sport-table')||'null');if(cached?.rows?.length)sportScheduleData=cached;}catch{}
 
