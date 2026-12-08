@@ -49,9 +49,10 @@ jobs:
       - name: Prepare public site
         run: |
           mkdir -p public
-          cp index.html public/
+          revision=$(git rev-parse --short=7 HEAD)
+          tail -n +4 index.html | sed "s@{{ site.github.build_revision | slice: 0, 7 }}@$revision@" > public/index.html
           cp -r data images assets public/
-          printf '{"version":"%s"}\n' "$(git rev-parse --short=7 HEAD)" > public/version.json
+          printf '{"version":"%s"}\n' "$revision" > public/version.json
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
