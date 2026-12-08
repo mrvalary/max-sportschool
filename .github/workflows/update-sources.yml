@@ -50,7 +50,8 @@ jobs:
         run: |
           mkdir -p public
           revision=$(git rev-parse --short=7 HEAD)
-          tail -n +4 index.html | sed "s@{{ site.github.build_revision | slice: 0, 7 }}@$revision@" > public/index.html
+          built_at=$(date -u '+%Y-%m-%dT%H:%M:%S%z')
+          tail -n +4 index.html | sed -e "s@{{ site.github.build_revision | slice: 0, 7 }}@$revision@" -e "s@{{ site.time | date: '%Y-%m-%dT%H:%M:%S%z' }}@$built_at@" > public/index.html
           cp -r data images assets public/
           printf '{"version":"%s"}\n' "$revision" > public/version.json
       - uses: actions/configure-pages@v5
