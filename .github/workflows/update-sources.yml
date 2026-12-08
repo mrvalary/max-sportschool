@@ -6,6 +6,7 @@ on:
   push:
     branches: [main]
     paths:
+      - 'index.html'
       - 'scripts/update_sources.py'
       - 'scripts/test_update_sources.py'
       - 'data/sources.json'
