@@ -7,6 +7,9 @@ on:
     branches: [main]
     paths:
       - 'index.html'
+      - 'assistant.js'
+      - 'assistant.css'
+      - 'personal.js'
       - 'version.json'
       - 'scripts/update_sources.py'
       - 'scripts/test_update_sources.py'
@@ -52,7 +55,7 @@ jobs:
           revision=$(git rev-parse --short=7 HEAD)
           built_at=$(date -u '+%Y-%m-%dT%H:%M:%S%z')
           tail -n +4 index.html | sed -e "s@{{ site.github.build_revision | slice: 0, 7 }}@$revision@" -e "s@{{ site.time | date: '%Y-%m-%dT%H:%M:%S%z' }}@$built_at@" > public/index.html
-          cp -r data images assets public/
+          cp -r data images assets assistant.js assistant.css personal.js public/
           printf '{"version":"%s"}\n' "$revision" > public/version.json
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
