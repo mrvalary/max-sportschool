@@ -1,0 +1,32 @@
+.ask-panel, .personal { margin-bottom: 18px; overflow-wrap: anywhere; }
+.ask-panel { scroll-margin-top: 80px; }
+.ask-panel .ask-prompts .chip { font-size: 13px; }
+.ask-title, .ask-prompts, #ask-school { display: flex; align-items: center; gap: 10px; }
+.ask-title, .ask-prompts { flex-wrap: wrap; }
+.ask-title > svg { color: var(--accent); }
+.ask-title h2, .ask-panel p:last-child { margin: 0; }
+.ask-title button { margin-left: auto; }
+.ask-question { background: var(--soft); border-radius: 16px 16px 2px 16px; padding: 12px 16px; margin: 16px 0 14px auto; width: fit-content; max-width: 90%; scroll-margin-top: 20px; }
+.ask-answer { white-space: pre-line; margin: 14px 0; }
+#ask-school { margin: 16px 0; }
+#ask-school input { border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 14px; padding: 12px; min-width: 0; flex: 1; font-size: 16px; }
+#ask-school button { flex: 0 0 46px; width: 46px; padding: 0; min-height: 46px; }
+.ask-prompts { gap: 8px; margin-bottom: 16px; }
+.ask-prompts .chip { white-space: normal; min-height: 40px; }
+.personal summary { cursor: pointer; font-weight: 650; }
+.my-docs summary { padding: 12px 0; }
+.my-docs .tag { margin-left: 6px; white-space: nowrap; }
+.training { border-top: 1px solid var(--line); padding: 14px 0; }
+.training p { margin: 5px 0; }
+button.my-time { color: var(--ink); font: inherit; border: 1px solid var(--line); min-height: 42px; white-space: normal; max-width: 100%; }
+button.my-time svg { width: 16px; height: 16px; }
+button.my-time[aria-pressed="true"] { border-color: var(--accent); background: var(--soft); box-shadow: inset 0 0 0 1px var(--accent); }
+body.readable .ask-panel .row, body.readable #ask-school { flex-wrap: wrap; }
+body.readable #ask-school input { flex-basis: 100%; }
+@media(max-width: 420px) {
+  body:not(.readable) .mobile-nav { width: calc(100% - 10px); padding: 6px 3px; gap: 0; grid-template-columns: 1fr 1fr 1.15fr 1.25fr .75fr .75fr; }
+  body:not(.readable) .mobile-nav a { font-size: clamp(9px, 2.8vw, 11px); }
+}
+@media(max-width: 390px) {
+  body.readable .mobile-nav a { font-size: 14px!important; overflow-wrap:anywhere; }
+}
